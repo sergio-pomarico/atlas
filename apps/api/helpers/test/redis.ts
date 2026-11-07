@@ -1,4 +1,6 @@
+import type { Logger } from "@shared/infrastructure/services/logger.ts";
 import { RedisService } from "@shared/infrastructure/services/redis.ts";
+import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
 
 export interface StartedRedisTestService {
@@ -15,8 +17,15 @@ export async function startRedisTestService(): Promise<StartedRedisTestService> 
   const redisUrl = `redis://${container.getHost()}:${container.getMappedPort(
     6379
   )}`;
-  const redisService = RedisService.getInstance(redisUrl);
-  await redisService.connect();
+  const redisService = new RedisService(
+    {
+      getSecret: async () => ({ secretValue: redisUrl }),
+    } as unknown as SecretManagerService,
+    {
+      error: () => undefined,
+    } as unknown as Logger
+  );
+  await redisService.connect(redisUrl);
 
   return {
     redisUrl,
@@ -29,6 +38,9 @@ async function stopRedisTestService(
   redisService: RedisService,
   container: StartedTestContainer
 ): Promise<void> {
-  await redisService.disconnect();
-  await container.stop();
+  try {
+    await redisService.disconnect();
+  } finally {
+    await container.stop();
+  }
 }

@@ -1,3 +1,7 @@
+import type { Logger } from "@shared/infrastructure/services/logger.ts";
+import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
+import { tryCatch } from "@shared/utils/try-catch.ts";
+import { inject, injectable } from "inversify";
 import { createClient, type RedisClientType } from "redis";
 
 type RedisValue = string | boolean | number;
@@ -5,89 +9,220 @@ type RedisValue = string | boolean | number;
 const DEFAULT_TTL_SECONDS = 15 * 60;
 
 export class RedisServiceError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
+  constructor(message: string) {
+    super(message);
     this.name = "RedisServiceError";
   }
 }
 
+/**
+ * Provides Redis commands backed by a single dependency-injected connection.
+ */
+@injectable()
 export class RedisService {
-  private static instance: RedisService;
-  private readonly client: RedisClientType;
-  private readonly url: string;
+  private client: RedisClientType | null = null;
+  private configuredUrl: string | null = null;
+  private readonly secretManager: SecretManagerService;
+  private readonly logger: Logger;
 
-  private constructor(url: string) {
-    this.url = url;
-    this.client = createClient({ url });
+  /**
+   * Creates a Redis service without opening a network connection.
+   * @param secretManager - Retrieves the Redis connection secret during initialization.
+   */
+  constructor(
+    @inject("SecretManagerService") secretManager: SecretManagerService,
+    @inject("Logger") logger: Logger
+  ) {
+    this.secretManager = secretManager;
+    this.logger = logger;
   }
 
-  static getInstance(url: string): RedisService {
-    if (!RedisService.instance) {
-      RedisService.instance = new RedisService(url);
-    }
-
-    if (RedisService.instance.url !== url) {
-      throw new RedisServiceError(
-        "RedisService already initialized with a different URL."
-      );
-    }
-
-    return RedisService.instance;
-  }
-
-  async connect(): Promise<void> {
-    if (this.client.isOpen) {
+  /**
+   * Initializes the Redis connection using an explicit URL or the Redis secret.
+   * Calls must be awaited before another lifecycle operation begins.
+   * @param url - Optional Redis or Redis TLS URL used instead of the secret manager.
+   */
+  async connect(url?: string): Promise<void> {
+    if (this.client?.isReady) {
       return;
     }
-    await this.client.connect();
+    await this.openConnection(url);
   }
 
+  /**
+   * Stores a string-compatible value with an expiration.
+   * @param key - Redis key.
+   * @param value - String, boolean, or number to store.
+   * @param ttlSeconds - Expiration in seconds.
+   */
   async set(
     key: string,
     value: RedisValue,
     ttlSeconds = DEFAULT_TTL_SECONDS
   ): Promise<void> {
-    await this.client.set(key, String(value), { EX: ttlSeconds });
+    await this.execute("store a Redis value", () =>
+      this.requireClient().set(key, String(value), { EX: ttlSeconds })
+    );
   }
 
+  /**
+   * Retrieves a string value by key.
+   * @param key - Redis key.
+   * @returns The stored value, or `null` when it does not exist.
+   */
   async get(key: string): Promise<string | null> {
-    return await this.client.get(key);
+    return await this.execute("retrieve a Redis value", () =>
+      this.requireClient().get(key)
+    );
   }
 
+  /**
+   * Serializes and stores an object with an expiration.
+   * @param key - Redis key.
+   * @param value - Object to serialize.
+   * @param ttlSeconds - Expiration in seconds.
+   */
   async setJson<T extends object>(
     key: string,
     value: T,
     ttlSeconds = DEFAULT_TTL_SECONDS
   ): Promise<void> {
-    await this.client.set(key, JSON.stringify(value), { EX: ttlSeconds });
+    await this.execute("store a Redis JSON value", () =>
+      this.requireClient().set(key, JSON.stringify(value), { EX: ttlSeconds })
+    );
   }
 
+  /**
+   * Retrieves and deserializes a JSON value by key.
+   * @template T - Expected JSON value type.
+   * @param key - Redis key.
+   * @returns The deserialized value, or `null` when it does not exist.
+   */
   async getJson<T>(key: string): Promise<T | null> {
     const value = await this.get(key);
 
     if (value === null) {
       return null;
     }
-    try {
-      return JSON.parse(value) as T;
-    } catch (error) {
-      throw new RedisServiceError(
-        `Redis value for key "${key}" is not valid JSON.`,
-        { cause: error }
-      );
-    }
+
+    return await this.execute(
+      "parse a Redis JSON value",
+      () => JSON.parse(value) as T
+    );
   }
 
+  /**
+   * Deletes a key.
+   * @param key - Redis key.
+   * @returns Whether Redis deleted the key.
+   */
   async delete(key: string): Promise<boolean> {
-    const deletedKeys = await this.client.del(key);
+    const deletedKeys = await this.execute("delete a Redis value", () =>
+      this.requireClient().del(key)
+    );
     return deletedKeys === 1;
   }
 
+  /**
+   * Evaluates a Lua script with explicitly separated Redis keys and arguments.
+   * @param script - Lua script to evaluate.
+   * @param keys - Redis keys available to the script as `KEYS`.
+   * @param arguments_ - Arguments available to the script as `ARGV`.
+   * @returns The Redis script result.
+   */
+  async eval(
+    script: string,
+    keys: string[],
+    arguments_: string[]
+  ): Promise<unknown> {
+    return await this.execute("evaluate a Redis script", () =>
+      this.requireClient().eval(script, {
+        keys,
+        arguments: arguments_,
+      })
+    );
+  }
+
+  /**
+   * Closes the active Redis connection. Calls must be awaited before another
+   * lifecycle operation begins.
+   */
   async disconnect(): Promise<void> {
-    if (!this.client.isOpen) {
+    if (!this.client) {
       return;
     }
 
-    await this.client.quit();
+    if (!this.client.isOpen) {
+      this.client = null;
+      return;
+    }
+
+    await this.execute("disconnect Redis", () => this.requireClient().close());
+    this.client = null;
+  }
+
+  private async openConnection(explicitUrl?: string): Promise<void> {
+    const url = this.configuredUrl ?? (await this.resolveUrl(explicitUrl));
+    this.configuredUrl = url;
+
+    if (!this.client) {
+      const clientResult = await tryCatch<RedisClientType>(
+        Promise.resolve().then(() =>
+          createClient({
+            url,
+            disableOfflineQueue: true,
+            socket: { reconnectStrategy: false },
+          })
+        )
+      );
+
+      if (!clientResult.isSuccess) {
+        throw new RedisServiceError("Unable to configure Redis connection.");
+      }
+
+      this.client = clientResult.getData();
+      this.client.on("error", () => {
+        this.logger.error("Redis connection error.");
+      });
+    }
+
+    await this.execute("connect to Redis", () =>
+      this.requireClient().connect()
+    );
+  }
+
+  private async resolveUrl(explicitUrl?: string): Promise<string> {
+    return await this.execute("configure Redis connection", async () => {
+      const url =
+        explicitUrl ||
+        (await this.secretManager.getSecret("REDIS_URL")).secretValue;
+      const { protocol } = new URL(url);
+      const allowedProtocols = explicitUrl
+        ? ["redis:", "rediss:"]
+        : ["rediss:"];
+
+      if (!allowedProtocols.includes(protocol)) {
+        throw new Error("Invalid Redis connection configuration.");
+      }
+      return url;
+    });
+  }
+
+  private async execute<T>(
+    operation: string,
+    command: () => Promise<T> | T
+  ): Promise<T> {
+    const result = await tryCatch<T>(Promise.resolve().then(command));
+    if (!result.isSuccess) {
+      throw new RedisServiceError(`Unable to ${operation}.`);
+    }
+    return result.getData();
+  }
+
+  private requireClient(): RedisClientType {
+    if (!this.client) {
+      throw new RedisServiceError("Redis connection is unavailable.");
+    }
+    return this.client;
   }
 }
