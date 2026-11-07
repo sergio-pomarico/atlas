@@ -4,6 +4,7 @@ import {
   type PrismaClientKnownRequestError,
   type PrismaClientUnknownRequestError,
 } from "@prisma/client/runtime/client";
+import { tryCatch } from "@shared/utils/try-catch.ts";
 import { inject, injectable } from "inversify";
 import { Prisma, PrismaClient } from "../../../../generated/prisma/client.ts";
 import type { SecretManagerService } from "./secret-manager.ts";
@@ -28,6 +29,23 @@ export class PrismaService {
     const databaseUrl = await this.secretManager.getSecret("DATABASE_URL");
     const adapter = new PrismaPg({ connectionString: databaseUrl.secretValue });
     this.client = new PrismaClient({ adapter });
+  }
+
+  /**
+   * Closes the initialized Prisma client. Calls must be awaited before another
+   * lifecycle operation begins.
+   */
+  async disconnect(): Promise<void> {
+    if (!this.client) {
+      return;
+    }
+
+    const result = await tryCatch(this.client.$disconnect());
+    if (!result.isSuccess) {
+      throw new Error("Unable to disconnect database.");
+    }
+
+    this.client = null;
   }
 
   getClient(): PrismaClient {

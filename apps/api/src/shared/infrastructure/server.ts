@@ -40,8 +40,21 @@ export class Server {
     });
   }
 
-  // fallow-ignore-next-line unused-class-member
-  stop() {
-    this.listener?.close();
+  async stop(): Promise<void> {
+    if (!this.listener) {
+      return;
+    }
+
+    const listener = this.listener;
+    await new Promise<void>((resolve, reject) => {
+      listener.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+    this.listener = null;
   }
 }
