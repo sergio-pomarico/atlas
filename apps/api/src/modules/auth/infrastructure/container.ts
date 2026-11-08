@@ -6,6 +6,8 @@ import type { PasswordHasher } from "@modules/auth/domain/password-hasher.ts";
 import type { AuthRepository } from "@modules/auth/domain/repository.ts";
 import type { SessionRepository } from "@modules/auth/domain/session-repository.ts";
 import { ArgonPasswordHasher } from "@modules/auth/infrastructure/password-hasher-impl.ts";
+import { PasswordResetCodeService } from "@modules/auth/infrastructure/password-reset-code-service.ts";
+import { PasswordResetRateLimiter } from "@modules/auth/infrastructure/password-reset-rate-limiter.ts";
 import { AuthRepositoryImpl } from "@modules/auth/infrastructure/reporitory-impl.ts";
 import { SessionRepositoryImpl } from "@modules/auth/infrastructure/session-repository-impl.ts";
 import { AuthMiddleware } from "@modules/auth/presentation/auth-middleware.ts";
@@ -31,6 +33,14 @@ authContainer
   .bind<SessionRepository>("SessionRepository")
   .to(SessionRepositoryImpl);
 authContainer.bind<PasswordHasher>("PasswordHasher").to(ArgonPasswordHasher);
+authContainer
+  .bind<PasswordResetCodeService>("PasswordResetCodeService")
+  .to(PasswordResetCodeService)
+  .inSingletonScope();
+authContainer
+  .bind<PasswordResetRateLimiter>("PasswordResetRateLimiter")
+  .to(PasswordResetRateLimiter)
+  .inSingletonScope();
 authContainer
   .bind<number>("SessionTtlDays")
   .toConstantValue(envConfig().sessionTtlDays);
