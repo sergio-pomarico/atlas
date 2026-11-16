@@ -3,11 +3,13 @@ import { LoginUserUseCase } from "@modules/auth/application/login-usecase.ts";
 import { LogoutUserUseCase } from "@modules/auth/application/logout-usecase.ts";
 import { RefreshAccessTokenUseCase } from "@modules/auth/application/refresh-access-token-usecase.ts";
 import type { PasswordHasher } from "@modules/auth/domain/password-hasher.ts";
+import type { PasswordResetRepository } from "@modules/auth/domain/password-reset-repository.ts";
 import type { AuthRepository } from "@modules/auth/domain/repository.ts";
 import type { SessionRepository } from "@modules/auth/domain/session-repository.ts";
 import { ArgonPasswordHasher } from "@modules/auth/infrastructure/password-hasher-impl.ts";
 import { PasswordResetCodeService } from "@modules/auth/infrastructure/password-reset-code-service.ts";
 import { PasswordResetRateLimiter } from "@modules/auth/infrastructure/password-reset-rate-limiter.ts";
+import { PasswordResetRepositoryImpl } from "@modules/auth/infrastructure/password-reset-repository-impl.ts";
 import { AuthRepositoryImpl } from "@modules/auth/infrastructure/reporitory-impl.ts";
 import { SessionRepositoryImpl } from "@modules/auth/infrastructure/session-repository-impl.ts";
 import { AuthMiddleware } from "@modules/auth/presentation/auth-middleware.ts";
@@ -33,6 +35,9 @@ authContainer
   .bind<SessionRepository>("SessionRepository")
   .to(SessionRepositoryImpl);
 authContainer.bind<PasswordHasher>("PasswordHasher").to(ArgonPasswordHasher);
+authContainer
+  .bind<PasswordResetRepository>("PasswordResetRepository")
+  .to(PasswordResetRepositoryImpl);
 authContainer
   .bind<PasswordResetCodeService>("PasswordResetCodeService")
   .to(PasswordResetCodeService)

@@ -51,6 +51,7 @@ describe("PasswordResetCodeService", () => {
       "12345678"
     );
 
+    await Promise.resolve();
     expect(getSecret).toHaveBeenCalledTimes(1);
     resolveSecret?.(SECRET_RESPONSE);
     const [digest, otherDigest] = await Promise.all([
@@ -105,6 +106,114 @@ describe("PasswordResetCodeService", () => {
     );
     await expect(service.digest(CONTEXT, "12345678")).resolves.toHaveLength(64);
     expect(getSecret).toHaveBeenCalledTimes(3);
+  });
+
+  it("captures a synchronous secret lookup failure and permits a retry", async () => {
+    const getSecret = jest
+      .fn<GetSecret>()
+      .mockImplementationOnce(() => {
+        throw new Error("secret unavailable");
+      })
+      .mockResolvedValueOnce(SECRET_RESPONSE);
+    const service = createService(getSecret);
+
+    await expect(service.digest(CONTEXT, "12345678")).rejects.toBeInstanceOf(
+      PasswordResetCodeServiceError
+    );
+    await expect(service.digest(CONTEXT, "12345678")).resolves.toHaveLength(64);
+    expect(getSecret).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares concurrent preparation and reuses the prepared key", async () => {
+    let resolveSecret:
+      | ((value: Awaited<ReturnType<GetSecret>>) => void)
+      | undefined;
+    const getSecret = jest.fn<GetSecret>(
+      () =>
+        new Promise<Awaited<ReturnType<GetSecret>>>((resolve) => {
+          resolveSecret = resolve;
+        })
+    );
+    const service = createService(getSecret);
+    const preparations = [service.ensureReady(), service.ensureReady()];
+
+    await Promise.resolve();
+    expect(getSecret).toHaveBeenCalledTimes(1);
+    resolveSecret?.(SECRET_RESPONSE);
+    await expect(Promise.all(preparations)).resolves.toEqual([
+      undefined,
+      undefined,
+    ]);
+
+    await service.digest(CONTEXT, "12345678");
+    expect(getSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails preparation within its budget and can reuse a late cached key", async () => {
+    jest.useFakeTimers();
+    let resolveSecret:
+      | ((value: Awaited<ReturnType<GetSecret>>) => void)
+      | undefined;
+    const getSecret = jest.fn<GetSecret>(
+      () =>
+        new Promise<Awaited<ReturnType<GetSecret>>>((resolve) => {
+          resolveSecret = resolve;
+        })
+    );
+    const service = createService(getSecret);
+    const preparation = service.ensureReady();
+
+    const rejection = expect(preparation).rejects.toBeInstanceOf(
+      PasswordResetCodeServiceError
+    );
+    await jest.advanceTimersByTimeAsync(250);
+    await rejection;
+
+    resolveSecret?.(SECRET_RESPONSE);
+    await Promise.resolve();
+    await expect(service.ensureReady()).resolves.toBeUndefined();
+    expect(getSecret).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it("handles a late failed lookup and permits a subsequent retry", async () => {
+    jest.useFakeTimers();
+    let rejectSecret: ((reason?: unknown) => void) | undefined;
+    const getSecret = jest
+      .fn<GetSecret>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Awaited<ReturnType<GetSecret>>>((_, reject) => {
+            rejectSecret = reject;
+          })
+      )
+      .mockResolvedValueOnce(SECRET_RESPONSE);
+    const service = createService(getSecret);
+    const preparation = service.ensureReady();
+    const rejection = expect(preparation).rejects.toBeInstanceOf(
+      PasswordResetCodeServiceError
+    );
+
+    await jest.advanceTimersByTimeAsync(250);
+    await rejection;
+    rejectSecret?.(new Error("late unavailable secret"));
+    await jest.advanceTimersByTimeAsync(0);
+
+    await expect(service.ensureReady()).resolves.toBeUndefined();
+    expect(getSecret).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
+  it("returns the controlled error when preparation receives an invalid secret", async () => {
+    const service = createService(
+      jest
+        .fn<GetSecret>()
+        .mockResolvedValue({ secretValue: "invalid" } as never)
+    );
+
+    await expect(service.ensureReady()).rejects.toBeInstanceOf(
+      PasswordResetCodeServiceError
+    );
   });
 
   it("rejects HMAC secrets that are not exactly 32 bytes of hexadecimal", () => {

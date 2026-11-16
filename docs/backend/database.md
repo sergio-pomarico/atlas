@@ -21,7 +21,8 @@ La API de Atlas utiliza **PostgreSQL** como motor de base de datos relacional, g
 apps/api/src/shared/infrastructure/data/schema/
 ├── schema.prisma   # Configuración global (datasource y generator)
 ├── user.prisma     # Modelo User y enum UserStatus
-└── session.prisma  # Modelo Session
+├── session.prisma  # Modelo Session
+└── password-reset.prisma # Modelo PasswordReset
 ```
 
 ---
@@ -53,7 +54,19 @@ erDiagram
         DateTime updated_at          "Actualización automática"
     }
 
+    PasswordReset {
+        String   id              PK  "UUID autogenerado"
+        String   user_id         UK, FK
+        String   code_digest         "HMAC-SHA256 o NULL"
+        DateTime expires_at
+        Int      failed_attempts     "Entre 0 y 5"
+        DateTime last_issued_at
+        DateTime created_at
+        DateTime updated_at
+    }
+
     User ||--o{ Session : "1 : N histórica"
+    User ||--o| PasswordReset : "0 : 1"
 ```
 
 ---
@@ -105,6 +118,36 @@ Almacena el historial de sesiones de autenticación. Cada login exitoso crea una
 Una sesión está **abierta** cuando `revoked_at IS NULL`. Está **vigente** cuando además `expires_at > now()`. Un índice único parcial sobre `user_id WHERE revoked_at IS NULL` impide más de una sesión abierta por usuario; el repositorio también serializa los reemplazos mediante un lock de fila del usuario.
 
 Las sesiones revocadas y sus metadatos de IP y user-agent se retienen indefinidamente. La API no habilita `trust proxy`: obtiene la IP desde `req.ip` para la conexión directa y no confía en `X-Forwarded-For`.
+
+### `PasswordReset`
+
+Representa el estado temporal de recuperación de contraseña de un usuario. La relación con `User` es opcional uno a uno: un usuario puede no tener una recuperación, y cada usuario conserva como máximo una fila.
+
+| Columna | Tipo | Restricciones | Descripción |
+| --- | --- | --- | --- |
+| `id` | `String (UUID)` | `PK` | Identificador de la recuperación. |
+| `user_id` | `String` | `UNIQUE, FK, NOT NULL` | Usuario dueño; usa `ON DELETE CASCADE`. |
+| `code_digest` | `VarChar(64)` | `NULLABLE` | Huella HMAC-SHA256; nunca se guarda el código original. |
+| `expires_at` | `DateTime(3)` | `NOT NULL` | Expiración de la emisión. |
+| `failed_attempts` | `Int` | `0..5` | Errores de validación de un código. |
+| `last_issued_at` | `DateTime(3)` | `NOT NULL` | Instante persistido de emisión y de la pausa. |
+| `created_at` / `updated_at` | `DateTime(3)` | `NOT NULL` | Auditoría de la fila. |
+
+Las restricciones SQL `PasswordReset_failed_attempts_range` y
+`PasswordReset_expires_after_issue` se mantienen en migraciones porque el schema
+Prisma no las representa. Se exige respectivamente `failed_attempts` entre cero
+y cinco, y `expires_at > last_issued_at`. La migración correctiva
+`20261115213403_add_password_reset_constraints` agrega ambas de forma
+independiente de la creación inicial de `PasswordReset`, porque esa migración ya
+estaba aplicada cuando se detectó la omisión; no se reescribe el historial
+aplicado ni se modifica `Session`.
+
+La emisión interna conserva una pausa persistida de 60 segundos y reemplaza la
+huella, fechas y contador de errores; cada emisión vence 15 minutos después de
+`last_issued_at`. No hay historial ni proceso de limpieza obligatorio porque existe
+como máximo una fila por usuario. La emisión está implementada como persistencia
+interna; el consumo del código, el envío de correo y un endpoint público siguen
+pendientes.
 
 ### Configuración de sesiones
 

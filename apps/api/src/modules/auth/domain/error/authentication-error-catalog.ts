@@ -118,4 +118,10 @@ export const authenticationErrorCatalog = Object.freeze({
     ErrorCode.INTERNAL_SERVER,
     500
   ),
+  passwordResetIssuanceFailed: errorDefinition(
+    "Password reset issuance failed",
+    "An error occurred while preparing password recovery",
+    ErrorCode.INTERNAL_SERVER,
+    500
+  ),
 });
