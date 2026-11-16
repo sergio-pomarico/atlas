@@ -123,4 +123,10 @@ export default class AuthenticationError extends AppError {
       authenticationErrorCatalog.sessionRevocationFailed
     );
   }
+
+  static passwordResetIssuanceFailed(): AuthenticationError {
+    return AuthenticationError.fromDefinition(
+      authenticationErrorCatalog.passwordResetIssuanceFailed
+    );
+  }
 }

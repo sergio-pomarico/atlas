@@ -101,6 +101,14 @@ describe("AuthenticationError factories", () => {
       ErrorCode.UNAUTHORIZED,
       401,
     ],
+    [
+      "passwordResetIssuanceFailed",
+      AuthenticationError.passwordResetIssuanceFailed(),
+      "Password reset issuance failed",
+      "An error occurred while preparing password recovery",
+      ErrorCode.INTERNAL_SERVER,
+      500,
+    ],
   ])("creates the %s error contract", (_name, error, message, description, code, statusCode) => {
     expect(error).toBeInstanceOf(AuthenticationError);
     expect(error).toMatchObject({

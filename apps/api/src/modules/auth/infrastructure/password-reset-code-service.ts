@@ -1,5 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
+import { tryCatch } from "@shared/utils/try-catch.ts";
 import { inject, injectable, unmanaged } from "inversify";
 
 const CODE_LENGTH = 8;
@@ -51,6 +52,26 @@ export class PasswordResetCodeService {
       .padStart(CODE_LENGTH, "0");
   }
 
+  async ensureReady(): Promise<void> {
+    const lookup = this.getHmacKey();
+    let timeout: NodeJS.Timeout | undefined;
+
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new PasswordResetCodeServiceError()),
+          250
+        );
+      });
+
+      await Promise.race([lookup, deadline]);
+    } finally {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+    }
+  }
+
   async digest(
     context: PasswordResetCodeContext,
     code: string
@@ -87,17 +108,25 @@ export class PasswordResetCodeService {
     }
 
     if (!this.hmacKeyPromise) {
-      this.hmacKeyPromise = this.secretManager
-        .getSecret("PASSWORD_RESET_HMAC_KEY")
-        .then(({ secretValue }) => {
-          const hmacKey = parsePasswordResetHmacKey(secretValue);
-          this.hmacKey = hmacKey;
-          return hmacKey;
-        })
-        .catch(() => {
+      this.hmacKeyPromise = (async () => {
+        const result = await tryCatch<Buffer>(
+          Promise.resolve().then(async () => {
+            const { secretValue } = await this.secretManager.getSecret(
+              "PASSWORD_RESET_HMAC_KEY"
+            );
+            return parsePasswordResetHmacKey(secretValue);
+          })
+        );
+
+        if (!result.isSuccess) {
           this.hmacKeyPromise = undefined;
           throw new PasswordResetCodeServiceError();
-        });
+        }
+
+        const hmacKey = result.getData();
+        this.hmacKey = hmacKey;
+        return hmacKey;
+      })();
     }
 
     return await this.hmacKeyPromise;

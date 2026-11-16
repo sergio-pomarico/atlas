@@ -53,6 +53,13 @@ export class User
     return this._status === UserStatus.ACTIVE;
   }
 
+  canRecoverPassword(): boolean {
+    return (
+      this.isVerified() &&
+      (this.isActive() || (this.isBlocked() && this._failedLoginAttempts >= 5))
+    );
+  }
+
   //check if the user is verified
   isVerified(): boolean {
     return this._verified;

@@ -97,4 +97,33 @@ describe("User Domain Entity", () => {
       expect(unverifiedUser.isVerified()).toBe(false);
     });
   });
+
+  describe("Password recovery eligibility", () => {
+    it.each([
+      ["active and verified", UserStatus.ACTIVE, true, 0, true],
+      ["active and unverified", UserStatus.ACTIVE, false, 0, false],
+      ["blocked after five failures", UserStatus.BLOCKED, true, 5, true],
+      [
+        "blocked after more than five failures",
+        UserStatus.BLOCKED,
+        true,
+        6,
+        true,
+      ],
+      ["blocked before five failures", UserStatus.BLOCKED, true, 4, false],
+      ["blocked and unverified", UserStatus.BLOCKED, false, 5, false],
+      ["inactive and verified", UserStatus.INACTIVE, true, 5, false],
+    ])("is %s only when recovery policy permits it", (_label, status, verified, failedLoginAttempts, recoverable) => {
+      const user = new User({
+        ...mockUserData,
+        status,
+        verified,
+        failedLoginAttempts,
+      });
+      const before = user.toObject();
+
+      expect(user.canRecoverPassword()).toBe(recoverable);
+      expect(user.toObject()).toEqual(before);
+    });
+  });
 });
