@@ -1,5 +1,6 @@
 import "reflect-metadata";
 
+import { EmailService } from "@shared/infrastructure/services/email.ts";
 import { Logger as LoggerImpl } from "@shared/infrastructure/services/logger.ts";
 import { tryCatch } from "@shared/utils/try-catch.ts";
 import { Container } from "inversify";
@@ -24,12 +25,18 @@ sharedContainer
   .bind<RedisService>("RedisService")
   .to(RedisService)
   .inSingletonScope();
+sharedContainer
+  .bind<EmailService>("EmailService")
+  .to(EmailService)
+  .inSingletonScope();
 
 export const initializeSharedServices = async (): Promise<void> => {
   const prismaService = sharedContainer.get<PrismaService>("PrismaService");
   await prismaService.init();
   const redisService = sharedContainer.get<RedisService>("RedisService");
   await redisService.connect();
+  const emailService = sharedContainer.get<EmailService>("EmailService");
+  await emailService.initialize();
 };
 
 export const disconnectSharedServices = async (): Promise<void> => {

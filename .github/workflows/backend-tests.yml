@@ -53,6 +53,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build email templates
+        run: pnpm --filter @atlas/email-templates build
+
       - name: Generate Prisma client
         env:
           DATABASE_URL: postgresql://atlas:atlas@localhost:5432/atlas_test

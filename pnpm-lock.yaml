@@ -41,6 +41,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@atlas/email-templates':
+        specifier: workspace:*
+        version: link:../../packages/email-templates
       '@atlas/entities':
         specifier: workspace:*
         version: link:../../packages/entities

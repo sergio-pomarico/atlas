@@ -68,7 +68,10 @@ describe("EmailService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockGetSecret.mockResolvedValue({ secretKey: "resend-api-key" } as never);
+    mockGetSecret.mockResolvedValue({
+      secretKey: "sentinel-secret-name",
+      secretValue: " resend-api-key ",
+    } as never);
     mockedResend.mockImplementation(
       () =>
         ({
@@ -79,13 +82,31 @@ describe("EmailService", () => {
     );
   });
 
-  it("initializes Resend with the API key from the secret manager", async () => {
+  it("initializes Resend with the exact secret value, not its metadata key", async () => {
     const emailService = new EmailService(secretManager);
 
     await emailService.initialize();
 
     expect(mockGetSecret).toHaveBeenCalledWith("RESEND_API_KEY");
-    expect(mockedResend).toHaveBeenCalledWith("resend-api-key");
+    expect(mockedResend).toHaveBeenCalledWith(" resend-api-key ");
+  });
+
+  it.each([
+    undefined,
+    "",
+    "   ",
+  ])("rejects invalid secret values without constructing Resend", async (secretValue) => {
+    mockGetSecret.mockResolvedValue({
+      secretKey: "sentinel-secret-name",
+      secretValue,
+    } as never);
+    const emailService = new EmailService(secretManager);
+
+    await expect(emailService.initialize()).rejects.toMatchObject({
+      name: "EmailServiceError",
+      message: "EmailService could not be initialized.",
+    });
+    expect(mockedResend).not.toHaveBeenCalled();
   });
 
   it("throws an EmailServiceError when the transporter is not initialized", async () => {

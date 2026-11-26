@@ -1,4 +1,5 @@
 set -e
 
+pnpm --filter @atlas/email-templates build
 pnpm --filter @atlas/api test
 pnpm exec fallow audit --base origin/main --coverage apps/api/coverage/coverage-final.json --format json --quiet

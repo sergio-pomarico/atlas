@@ -9,6 +9,7 @@ import {
 
 const mockInitializeSharedServices = jest.fn<() => Promise<void>>();
 const mockDisconnectSharedServices = jest.fn<() => Promise<void>>();
+const mockServerConstructor = jest.fn();
 const mockServerStart = jest.fn();
 const mockServerStop = jest.fn<() => Promise<void>>();
 const mockLoggerError = jest.fn();
@@ -21,6 +22,10 @@ jest.unstable_mockModule("@shared/infrastructure/container.ts", () => ({
 }));
 jest.unstable_mockModule("@shared/infrastructure/server.ts", () => ({
   Server: class {
+    constructor() {
+      mockServerConstructor();
+    }
+
     start = mockServerStart;
     stop = mockServerStop;
   },
@@ -66,7 +71,7 @@ describe("application shutdown", () => {
     jest.restoreAllMocks();
   });
 
-  it("registers shutdown signals only after initialization and startup", async () => {
+  it("constructs and starts the server only after shared initialization", async () => {
     let initialize: (() => void) | undefined;
     mockInitializeSharedServices.mockReturnValue(
       new Promise((resolve) => {
@@ -80,6 +85,7 @@ describe("application shutdown", () => {
     initialize?.();
     await flush();
 
+    expect(mockServerConstructor).toHaveBeenCalledTimes(1);
     expect(mockServerStart).toHaveBeenCalledTimes(1);
     expect(handlers.get("SIGINT")).toEqual(expect.any(Function));
     expect(handlers.get("SIGTERM")).toEqual(expect.any(Function));
@@ -159,7 +165,7 @@ describe("application shutdown", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it("cleans up and exits unsuccessfully when initialization fails", async () => {
+  it("cleans up and exits unsuccessfully when shared initialization fails", async () => {
     mockInitializeSharedServices.mockRejectedValue(
       new Error("Initialization failed.")
     );
@@ -170,6 +176,9 @@ describe("application shutdown", () => {
     expect(onSpy).not.toHaveBeenCalled();
     expect(mockDisconnectSharedServices).toHaveBeenCalledTimes(1);
     expect(mockLoggerError).toHaveBeenCalledWith("Application startup failed.");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockServerConstructor).not.toHaveBeenCalled();
+    expect(mockDisconnectSharedServices).toHaveBeenCalledTimes(1);
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });
