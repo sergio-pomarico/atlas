@@ -331,10 +331,32 @@ Pasos principales:
 - Setup de Node.js.
 - Instalacion de dependencias con lockfile congelado.
 - Generacion de Prisma Client.
+- Compilacion de `@atlas/email-templates` antes de checks directos de la API.
 - Type-check del API.
 - Ejecucion de tests del API.
 
 Si agregas una dependencia necesaria para tests, asegúrate de que el workflow pueda instalarla y ejecutarla sin configuracion manual local.
+
+### Preparación local del renderer de correo
+
+Los checks directos de la API resuelven el export público de
+`@atlas/email-templates`, que apunta a `packages/email-templates/dist`. En un
+checkout limpio, compila el paquete desde la raíz antes de ejecutar tests,
+`type-check` o `dev` de la API:
+
+```bash
+pnpm --filter @atlas/email-templates build
+```
+
+El workflow de backend y el hook `pre-push` realizan este paso antes de sus
+checks directos de la API. Esta preparación solo compila las plantillas; no
+valida un build o arranque de producción de la API.
+
+`PasswordResetMailer` importa el renderer desde el export público de forma
+estática. Cada envío vuelve a renderizar su propio contenido y renderizado y
+solicitud al proveedor comparten el deadline total del envío. El `type-check`
+comprueba resolución y tipos; la compilación del paquete prepara su artefacto
+para los consumidores de la API.
 
 ---
 

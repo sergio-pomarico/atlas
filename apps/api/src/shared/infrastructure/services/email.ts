@@ -26,6 +26,10 @@ export class EmailServiceError extends Error {
       "EmailService has not been initialized. Call initialize() before send()."
     );
   }
+
+  static initializationFailed(): EmailServiceError {
+    return new EmailServiceError("EmailService could not be initialized.");
+  }
 }
 
 @injectable()
@@ -43,8 +47,12 @@ export class EmailService {
 
   // fallow-ignore-next-line unused-class-member
   async initialize(): Promise<void> {
-    const resendApiKey = await this.secretManager.getSecret("RESEND_API_KEY");
-    this.transporter = new Resend(resendApiKey.secretKey);
+    const { secretValue } =
+      await this.secretManager.getSecret("RESEND_API_KEY");
+    if (typeof secretValue !== "string" || secretValue.trim().length === 0) {
+      throw EmailServiceError.initializationFailed();
+    }
+    this.transporter = new Resend(secretValue);
   }
 
   // fallow-ignore-next-line unused-class-member
