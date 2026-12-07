@@ -6,7 +6,6 @@ import { tryCatch } from "@shared/utils/try-catch.ts";
 import { inject, injectable } from "inversify";
 
 const PASSWORD_RESET_CODE_PATTERN = /^\d{8}$/;
-const PASSWORD_RESET_MAIL_TIMEOUT_MS = 2000;
 const PASSWORD_RESET_MAIL_SUBJECT = "Restablece tu contraseña de Atlas";
 
 export class PasswordResetMailerError extends Error {
@@ -38,54 +37,22 @@ export class PasswordResetMailer {
       return Result.fail(new PasswordResetMailerError());
     }
 
-    const startedAt = performance.now();
-    let expired = false;
-    let timeout: NodeJS.Timeout | undefined;
-
-    const deadline = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        expired = true;
-        reject(new PasswordResetMailerError());
-      }, PASSWORD_RESET_MAIL_TIMEOUT_MS);
-    });
-
     const operation = async (): Promise<void> => {
       const htmlBody = await renderPasswordResetEmail({ code });
-      if (
-        expired ||
-        performance.now() - startedAt >= PASSWORD_RESET_MAIL_TIMEOUT_MS
-      ) {
-        throw new PasswordResetMailerError();
-      }
-
       const accepted = await this.emailService.send({
         to: email,
         subject: PASSWORD_RESET_MAIL_SUBJECT,
         htmlBody,
       });
-      if (
-        !accepted ||
-        expired ||
-        performance.now() - startedAt >= PASSWORD_RESET_MAIL_TIMEOUT_MS
-      ) {
+      if (!accepted) {
         throw new PasswordResetMailerError();
       }
     };
-
-    const operationPromise = operation();
-    try {
-      const result = await tryCatch<void, Error>(
-        Promise.race([operationPromise, deadline])
-      );
-      if (!result.isSuccess) {
-        this.logger.error("password_reset_mail_failed");
-        return Result.fail(new PasswordResetMailerError());
-      }
-      return Result.success(undefined);
-    } finally {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
+    const result = await tryCatch<void, Error>(operation());
+    if (!result.isSuccess) {
+      this.logger.error("password_reset_mail_failed");
+      return Result.fail(new PasswordResetMailerError());
     }
+    return Result.success(undefined);
   }
 }

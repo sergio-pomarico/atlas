@@ -84,106 +84,78 @@ describe("PasswordResetMailer failure paths", () => {
     ]);
   });
 
-  it("returns promptly when rendering never settles and cleans up its deadline timer", async () => {
-    jest.useFakeTimers();
-    mockRender.mockReturnValueOnce(new Promise(() => undefined));
-    const { mailer, send, error } = await create();
-
-    const sending = mailer.send("person@example.com", "00123456");
-    await jest.advanceTimersByTimeAsync(2000);
-    const result = await sending;
-
-    expect(result.isSuccess).toBe(false);
-    expect(send).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith("password_reset_mail_failed");
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it("returns promptly when send never settles and logs once", async () => {
-    jest.useFakeTimers();
-    const { mailer, error } = await create(
-      async () => new Promise<boolean>(() => undefined)
+  it("sanitizes synchronous renderer and provider throws to one static event", async () => {
+    const renderFailureMailer = await create();
+    mockRender.mockImplementationOnce(() => {
+      throw new Error("private synchronous render failure");
+    });
+    const renderFailure = await renderFailureMailer.mailer.send(
+      "private@example.com",
+      "00123456"
     );
+    expect(renderFailure.isSuccess).toBe(false);
+    expect(renderFailureMailer.send).not.toHaveBeenCalled();
+    expect(renderFailureMailer.error.mock.calls).toEqual([
+      ["password_reset_mail_failed"],
+    ]);
 
-    const sending = mailer.send("person@example.com", "00123456");
-    await jest.advanceTimersByTimeAsync(2000);
-    const result = await sending;
-
-    expect(result.isSuccess).toBe(false);
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(error).toHaveBeenCalledWith("password_reset_mail_failed");
-    expect(jest.getTimerCount()).toBe(0);
+    const providerFailureMailer = await create(() => {
+      throw new Error("private synchronous provider failure");
+    });
+    const providerFailure = await providerFailureMailer.mailer.send(
+      "private@example.com",
+      "00123456"
+    );
+    expect(providerFailure.isSuccess).toBe(false);
+    expect(providerFailureMailer.error.mock.calls).toEqual([
+      ["password_reset_mail_failed"],
+    ]);
   });
 
-  it.each([
-    false,
-    true,
-  ])("handles provider completion after deadline without a second log (reject=%s)", async (rejectLate) => {
+  it("waits for rendering and sending even after more than two seconds", async () => {
     jest.useFakeTimers();
-    let resolveProvider: ((accepted: boolean) => void) | undefined;
-    let rejectProvider: ((reason: Error) => void) | undefined;
-    const { mailer, error } = await create(
+    let finishRender: ((html: string) => void) | undefined;
+    let finishSend: ((accepted: boolean) => void) | undefined;
+    let notifySendStarted: (() => void) | undefined;
+    const sendStarted = new Promise<void>((resolve) => {
+      notifySendStarted = resolve;
+    });
+    mockRender.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finishRender = resolve;
+      })
+    );
+    const { mailer, send, error } = await create(
       () =>
-        new Promise<boolean>((resolve, reject) => {
-          resolveProvider = resolve;
-          rejectProvider = reject;
+        new Promise<boolean>((resolve) => {
+          finishSend = resolve;
+          notifySendStarted?.();
         })
     );
 
     const sending = mailer.send("person@example.com", "00123456");
-    await jest.advanceTimersByTimeAsync(2000);
-    expect((await sending).isSuccess).toBe(false);
-    expect(error).toHaveBeenCalledTimes(1);
-
-    if (rejectLate) {
-      rejectProvider?.(new Error("late private provider failure"));
-    } else {
-      resolveProvider?.(true);
-    }
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it("uses one shared render and provider budget and rejects the exact deadline", async () => {
-    jest.useFakeTimers();
-    const { mailer, send, error } = await create(async () => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 499));
-      return true;
+    let settled = false;
+    const completion = sending.then((result) => {
+      settled = true;
+      return result;
     });
-    mockRender.mockImplementationOnce(
-      async () =>
-        await new Promise<string>((resolve) =>
-          setTimeout(() => resolve("<p>00123456</p>"), 1500)
-        )
-    );
-    const withinBudget = mailer.send("within@example.com", "00123456");
-    await jest.advanceTimersByTimeAsync(1999);
-    expect((await withinBudget).isSuccess).toBe(true);
+
+    await jest.advanceTimersByTimeAsync(2001);
+    expect(mockRender).toHaveBeenCalledWith({ code: "00123456" });
+    expect(send).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+    finishRender?.("<p>00123456</p>");
+    await sendStarted;
+    await jest.advanceTimersByTimeAsync(2001);
+    expect(send).toHaveBeenCalledWith({
+      to: "person@example.com",
+      subject: "Restablece tu contraseña de Atlas",
+      htmlBody: "<p>00123456</p>",
+    });
+    expect(settled).toBe(false);
+
+    finishSend?.(true);
+    expect((await completion).isSuccess).toBe(true);
     expect(error).not.toHaveBeenCalled();
-    expect(jest.getTimerCount()).toBe(0);
-
-    const exactDeadline = await create(async () => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 500));
-      return true;
-    });
-    mockRender.mockImplementationOnce(
-      async () =>
-        await new Promise<string>((resolve) =>
-          setTimeout(() => resolve("<p>00987654</p>"), 1500)
-        )
-    );
-    const atDeadline = exactDeadline.mailer.send(
-      "deadline@example.com",
-      "00987654"
-    );
-    await jest.advanceTimersByTimeAsync(2000);
-
-    expect((await atDeadline).isSuccess).toBe(false);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(exactDeadline.error).toHaveBeenCalledTimes(1);
-    expect(jest.getTimerCount()).toBe(0);
   });
 });
