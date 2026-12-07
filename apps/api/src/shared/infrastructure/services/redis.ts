@@ -166,21 +166,13 @@ export class RedisService {
     this.configuredUrl = url;
 
     if (!this.client) {
-      const clientResult = await tryCatch<RedisClientType>(
-        Promise.resolve().then(() =>
-          createClient({
-            url,
-            disableOfflineQueue: true,
-            socket: { reconnectStrategy: false },
-          })
-        )
+      this.client = await this.execute("configure Redis connection", () =>
+        createClient({
+          url,
+          disableOfflineQueue: true,
+          socket: { reconnectStrategy: false },
+        })
       );
-
-      if (!clientResult.isSuccess) {
-        throw new RedisServiceError("Unable to configure Redis connection.");
-      }
-
-      this.client = clientResult.getData();
       this.client.on("error", () => {
         this.logger.error("Redis connection error.");
       });
