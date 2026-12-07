@@ -124,4 +124,10 @@ export const authenticationErrorCatalog = Object.freeze({
     ErrorCode.INTERNAL_SERVER,
     500
   ),
+  passwordResetServiceUnavailable: errorDefinition(
+    "Password reset service unavailable",
+    "Please try again later",
+    ErrorCode.SERVICE_UNAVAILABLE,
+    503
+  ),
 });

@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { ForgotPasswordUseCase } from "@modules/auth/application/forgot-password-usecase.ts";
 import { LoginUserUseCase } from "@modules/auth/application/login-usecase.ts";
 import { LogoutUserUseCase } from "@modules/auth/application/logout-usecase.ts";
 import { RefreshAccessTokenUseCase } from "@modules/auth/application/refresh-access-token-usecase.ts";
@@ -24,6 +25,9 @@ const authContainer = new Container({ parent: sharedContainer });
 
 authContainer.bind<AuthController>("AuthController").to(AuthController);
 authContainer.bind<LoginUserUseCase>("LoginUserUseCase").to(LoginUserUseCase);
+authContainer
+  .bind<ForgotPasswordUseCase>("ForgotPasswordUseCase")
+  .to(ForgotPasswordUseCase);
 authContainer
   .bind<LogoutUserUseCase>("LogoutUserUseCase")
   .to(LogoutUserUseCase);

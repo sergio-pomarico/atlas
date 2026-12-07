@@ -129,4 +129,10 @@ export default class AuthenticationError extends AppError {
       authenticationErrorCatalog.passwordResetIssuanceFailed
     );
   }
+
+  static passwordResetServiceUnavailable(): AuthenticationError {
+    return AuthenticationError.fromDefinition(
+      authenticationErrorCatalog.passwordResetServiceUnavailable
+    );
+  }
 }
