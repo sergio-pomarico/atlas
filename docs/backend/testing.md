@@ -353,10 +353,10 @@ checks directos de la API. Esta preparación solo compila las plantillas; no
 valida un build o arranque de producción de la API.
 
 `PasswordResetMailer` importa el renderer desde el export público de forma
-estática. Cada envío vuelve a renderizar su propio contenido y renderizado y
-solicitud al proveedor comparten el deadline total del envío. El `type-check`
-comprueba resolución y tipos; la compilación del paquete prepara su artefacto
-para los consumidores de la API.
+estática. Cada envío vuelve a renderizar su propio contenido y espera a que
+terminen, en orden, el renderizado y la solicitud al proveedor, sin un deadline
+local compartido. El `type-check` comprueba resolución y tipos; la compilación
+del paquete prepara su artefacto para los consumidores de la API.
 
 ---
 
