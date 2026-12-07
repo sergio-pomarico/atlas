@@ -109,6 +109,14 @@ describe("AuthenticationError factories", () => {
       ErrorCode.INTERNAL_SERVER,
       500,
     ],
+    [
+      "passwordResetServiceUnavailable",
+      AuthenticationError.passwordResetServiceUnavailable(),
+      "Password reset service unavailable",
+      "Please try again later",
+      ErrorCode.SERVICE_UNAVAILABLE,
+      503,
+    ],
   ])("creates the %s error contract", (_name, error, message, description, code, statusCode) => {
     expect(error).toBeInstanceOf(AuthenticationError);
     expect(error).toMatchObject({

@@ -1,4 +1,6 @@
+import type { ForgotPasswordPayload } from "@atlas/schemas/lib/auth/forgot-password.ts";
 import type { LoginPayload } from "@atlas/schemas/lib/auth/login.ts";
+import type { ForgotPasswordUseCase } from "@modules/auth/application/forgot-password-usecase.ts";
 import type {
   LoginResult,
   LoginUserUseCase,
@@ -35,17 +37,42 @@ export class AuthController {
   private readonly loginUserUseCase: LoginUserUseCase;
   private readonly logoutUserUseCase: LogoutUserUseCase;
   private readonly refreshAccessTokenUseCase: RefreshAccessTokenUseCase;
+  private readonly forgotPasswordUseCase: ForgotPasswordUseCase;
 
   constructor(
     @inject("LoginUserUseCase") loginUserUseCase: LoginUserUseCase,
     @inject("LogoutUserUseCase") logoutUserUseCase: LogoutUserUseCase,
     @inject("RefreshAccessTokenUseCase")
-    refreshAccessTokenUseCase: RefreshAccessTokenUseCase
+    refreshAccessTokenUseCase: RefreshAccessTokenUseCase,
+    @inject("ForgotPasswordUseCase")
+    forgotPasswordUseCase: ForgotPasswordUseCase
   ) {
     this.loginUserUseCase = loginUserUseCase;
     this.logoutUserUseCase = logoutUserUseCase;
     this.refreshAccessTokenUseCase = refreshAccessTokenUseCase;
+    this.forgotPasswordUseCase = forgotPasswordUseCase;
   }
+
+  forgotPassword = async (
+    req: Request<unknown, unknown, ForgotPasswordPayload>,
+    res: Response<ApiSuccessResponse<never>>,
+    next: NextFunction
+  ) => {
+    const result = await this.forgotPasswordUseCase.run({
+      email: req.body.email,
+    });
+
+    if (!result.isSuccess) {
+      next(result.getError());
+      return;
+    }
+
+    res.status(202).json({
+      status: "success",
+      message:
+        "If the account is eligible, you will receive a password reset email.",
+    });
+  };
 
   login = async (
     req: Request<unknown, unknown, LoginPayload>,
