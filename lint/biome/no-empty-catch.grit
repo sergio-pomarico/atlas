@@ -1,0 +1,7 @@
+JsCatchClause() as $catch where {
+  $catch <: contains `{}` until or {
+    JsCatchDeclaration(),
+    JsBlockStatement()
+  },
+  register_diagnostic(span=$catch, message="Do not leave catch blocks empty.", severity="error")
+}

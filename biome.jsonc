@@ -8,5 +8,9 @@
   },
   "files": {
     "includes": ["!**/templates", "!**/dist", "!**/build", "!.fallowrc.json"]
-  }
+  },
+  "plugins": [
+    "./lint/biome/no-empty-catch.grit",
+    "./lint/biome/no-nested-try.grit"
+  ]
 }
