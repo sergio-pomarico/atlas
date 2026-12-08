@@ -1,0 +1,27 @@
+language js
+
+pattern tryStatement() {
+  or {
+    JsTryStatement(),
+    JsTryFinallyStatement()
+  }
+}
+
+pattern executionBoundary() {
+  or {
+    JsFunctionBody(),
+    JsArrowFunctionExpression(),
+    JsStaticInitializationBlockClassMember()
+  }
+}
+
+pattern blockInsideTry() {
+  JsBlockStatement() as $block where {
+    $block <: within tryStatement() until executionBoundary()
+  }
+}
+
+tryStatement() as $inner where {
+  $inner <: within blockInsideTry() until executionBoundary(),
+  register_diagnostic(span=$inner, message="Avoid nesting try statements in the same function.", severity="error")
+}
