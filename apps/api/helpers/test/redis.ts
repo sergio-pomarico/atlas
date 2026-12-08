@@ -1,6 +1,7 @@
 import type { Logger } from "@shared/infrastructure/services/logger.ts";
 import { RedisService } from "@shared/infrastructure/services/redis.ts";
 import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
+import { tryCatch } from "@shared/utils/try-catch.ts";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
 
 export interface StartedRedisTestService {
@@ -25,7 +26,13 @@ export async function startRedisTestService(): Promise<StartedRedisTestService> 
       error: () => undefined,
     } as unknown as Logger
   );
-  await redisService.connect(redisUrl);
+  try {
+    await redisService.connect(redisUrl);
+  } catch (error) {
+    await tryCatch(Promise.resolve().then(() => redisService.disconnect()));
+    await tryCatch(Promise.resolve().then(() => container.stop()));
+    throw error;
+  }
 
   return {
     redisUrl,
