@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { PrismaService } from "@shared/infrastructure/services/prisma.ts";
 import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
+import { tryCatch } from "@shared/utils/try-catch.ts";
 import {
   GenericContainer,
   type StartedTestContainer,
@@ -35,18 +36,28 @@ export async function startPostgresTestDatabase(): Promise<StartedPostgresTestDa
     5432
   )}/atlas_test`;
 
-  await runMigrations(databaseUrl);
+  let prismaService: PrismaService | undefined;
+  try {
+    await runMigrations(databaseUrl);
 
-  const secretManager = createDatabaseUrlSecretManager(databaseUrl);
-  const prismaService = new PrismaService(secretManager);
-  await prismaService.init();
+    const secretManager = createDatabaseUrlSecretManager(databaseUrl);
+    prismaService = new PrismaService(secretManager);
+    await prismaService.init();
 
-  return {
-    databaseUrl,
-    prismaService,
-    prisma: prismaService.getClient(),
-    stop: () => stopPostgresTestDatabase(prismaService, container),
-  };
+    return {
+      databaseUrl,
+      prismaService,
+      prisma: prismaService.getClient(),
+      stop: () => stopPostgresTestDatabase(prismaService, container),
+    };
+  } catch (error) {
+    await tryCatch(
+      Promise.resolve().then(() =>
+        stopPostgresTestDatabase(prismaService, container)
+      )
+    );
+    throw error;
+  }
 }
 
 async function runMigrations(databaseUrl: string): Promise<void> {
@@ -75,9 +86,19 @@ function createDatabaseUrlSecretManager(
 }
 
 async function stopPostgresTestDatabase(
-  prismaService: PrismaService,
+  prismaService: PrismaService | undefined,
   container: StartedTestContainer
 ): Promise<void> {
-  await prismaService.getClient().$disconnect();
-  await container.stop();
+  const disconnectResult = await tryCatch(
+    Promise.resolve().then(() => prismaService?.getClient().$disconnect())
+  );
+  const containerResult = await tryCatch(
+    Promise.resolve().then(() => container.stop())
+  );
+  if (!disconnectResult.isSuccess) {
+    throw disconnectResult.getError();
+  }
+  if (!containerResult.isSuccess) {
+    throw containerResult.getError();
+  }
 }
