@@ -8,7 +8,7 @@ import { inject, injectable } from "inversify";
 const PASSWORD_RESET_CODE_PATTERN = /^\d{8}$/;
 const PASSWORD_RESET_MAIL_SUBJECT = "Restablece tu contraseña de Atlas";
 
-export class PasswordResetMailerError extends Error {
+class PasswordResetMailerError extends Error {
   constructor(message = "Password reset email could not be sent.") {
     super(message);
     this.name = "PasswordResetMailerError";

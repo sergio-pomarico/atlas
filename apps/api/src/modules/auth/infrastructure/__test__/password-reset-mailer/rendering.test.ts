@@ -28,14 +28,14 @@ describe("PasswordResetMailer with the public email template export", () => {
 
     expect(result.isSuccess).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
-    const payload = send.mock.calls[0]?.[0];
+    const [[payload]] = send.mock.calls as [Parameters<EmailService["send"]>];
     expect(payload).toMatchObject({
       to: " User@Example.com ",
       subject: "Restablece tu contraseña de Atlas",
     });
-    expect(payload?.htmlBody).toContain("00123456");
-    expect(payload?.htmlBody).toContain("15 minutos");
-    expect(payload?.htmlBody).not.toContain("01234567");
+    expect(payload.htmlBody).toContain("00123456");
+    expect(payload.htmlBody).toContain("15 minutos");
+    expect(payload.htmlBody).not.toContain("01234567");
   });
 
   it("rejects invalid codes before rendering or sending and logs one static event", async () => {

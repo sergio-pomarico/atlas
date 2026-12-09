@@ -55,7 +55,6 @@ export class EmailService {
     this.transporter = new Resend(secretValue);
   }
 
-  // fallow-ignore-next-line unused-class-member
   send = async (options: SendMailOptions): Promise<boolean> => {
     if (!this.transporter) {
       throw EmailServiceError.notInitialized();
