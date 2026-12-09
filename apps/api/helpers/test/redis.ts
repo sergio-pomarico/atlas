@@ -41,7 +41,7 @@ export async function startRedisTestService(): Promise<StartedRedisTestService> 
   };
 }
 
-async function stopRedisTestService(
+export async function stopRedisTestService(
   redisService: RedisService,
   container: StartedTestContainer
 ): Promise<void> {
