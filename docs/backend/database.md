@@ -92,6 +92,7 @@ Representa a un usuario registrado en el sistema. Almacena credenciales de acces
 **Relaciones:**
 
 - `sessions` → `Session` (1 a N): Un usuario conserva el historial de sesiones; como máximo una puede permanecer abierta.
+- `passwordReset` → `PasswordReset` (0 a 1): puede no tener fila de recuperación y, si la tiene, es única por usuario.
 
 ---
 
@@ -121,33 +122,24 @@ Las sesiones revocadas y sus metadatos de IP y user-agent se retienen indefinida
 
 ### `PasswordReset`
 
-Representa el estado temporal de recuperación de contraseña de un usuario. La relación con `User` es opcional uno a uno: un usuario puede no tener una recuperación, y cada usuario conserva como máximo una fila.
+Representa el estado de recuperación de contraseña de un usuario. La relación es opcional uno a uno: cada usuario puede no tener fila y, cuando la tiene, `user_id` único garantiza como máximo una fila.
 
 | Columna | Tipo | Restricciones | Descripción |
 | --- | --- | --- | --- |
-| `id` | `String (UUID)` | `PK` | Identificador de la recuperación. |
-| `user_id` | `String` | `UNIQUE, FK, NOT NULL` | Usuario dueño; usa `ON DELETE CASCADE`. |
+| `id` | `String (UUID)` | `PK` | Identificador de la fila de recuperación. |
+| `user_id` | `String` | `UNIQUE, FK, NOT NULL` | Usuario dueño. La FK usa `ON DELETE CASCADE` (y `ON UPDATE CASCADE`). |
 | `code_digest` | `VarChar(64)` | `NULLABLE` | Huella HMAC-SHA256; nunca se guarda el código original. |
 | `expires_at` | `DateTime(3)` | `NOT NULL` | Expiración de la emisión. |
-| `failed_attempts` | `Int` | `0..5` | Errores de validación de un código. |
+| `failed_attempts` | `Int` | `NOT NULL`, check `0..5` | Errores de validación de un código. |
 | `last_issued_at` | `DateTime(3)` | `NOT NULL` | Instante persistido de emisión y de la pausa. |
 | `created_at` / `updated_at` | `DateTime(3)` | `NOT NULL` | Auditoría de la fila. |
 
-Las restricciones SQL `PasswordReset_failed_attempts_range` y
-`PasswordReset_expires_after_issue` se mantienen en migraciones porque el schema
-Prisma no las representa. Se exige respectivamente `failed_attempts` entre cero
-y cinco, y `expires_at > last_issued_at`. La migración correctiva
-`20261115213403_add_password_reset_constraints` agrega ambas de forma
-independiente de la creación inicial de `PasswordReset`, porque esa migración ya
-estaba aplicada cuando se detectó la omisión; no se reescribe el historial
-aplicado ni se modifica `Session`.
+La migración `20261114164055_password_reset` crea la tabla, declara la unicidad de `user_id` y su FK con borrado en cascada. También elimina y vuelve a crear el índice único parcial de `Session` con el mismo predicado `revoked_at IS NULL`; no cambia la regla de una sesión abierta por usuario. Los checks SQL se definen por separado en `20261115213403_add_password_reset_constraints`, ya que Prisma no los representa:
 
-La emisión interna conserva una pausa persistida de 60 segundos y reemplaza la
-huella, fechas y contador de errores; cada emisión vence 15 minutos después de
-`last_issued_at`. No hay historial ni proceso de limpieza obligatorio porque existe
-como máximo una fila por usuario. La emisión está implementada como persistencia
-interna; el consumo del código, el envío de correo y un endpoint público siguen
-pendientes.
+- `PasswordReset_failed_attempts_range`: `failed_attempts >= 0 AND failed_attempts <= 5`.
+- `PasswordReset_expires_after_issue`: `expires_at > last_issued_at`.
+
+La emisión persiste la huella, fechas y contador. Una reemisión reemplaza el digest y los metadatos anteriores solo al confirmar el commit; hasta entonces el estado previo se conserva. La pausa persistida es de 60 segundos y cada emisión expira 15 minutos después de `last_issued_at`. La expiración no elimina la fila: no hay historial ni proceso de limpieza obligatorio porque se conserva como máximo una fila por usuario. El consumo del código y el cambio/reset de contraseña no forman parte del flujo de emisión descrito aquí.
 
 ### Configuración de sesiones
 
