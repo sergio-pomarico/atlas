@@ -1,6 +1,7 @@
 import {
   type StartedRedisTestService,
   startRedisTestService,
+  stopRedisTestService,
 } from "@helpers/test/redis.ts";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import type { Logger } from "@shared/infrastructure/services/logger.ts";
@@ -137,11 +138,7 @@ describe("RedisService integration", () => {
         "recovered"
       );
     } finally {
-      try {
-        await service.disconnect();
-      } finally {
-        await container.stop();
-      }
+      await stopRedisTestService(service, container);
     }
   }, 60_000);
 
