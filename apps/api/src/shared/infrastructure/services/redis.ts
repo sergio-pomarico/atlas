@@ -2,7 +2,11 @@ import type { Logger } from "@shared/infrastructure/services/logger.ts";
 import type { SecretManagerService } from "@shared/infrastructure/services/secret-manager.ts";
 import { tryCatch } from "@shared/utils/try-catch.ts";
 import { inject, injectable } from "inversify";
-import { createClient, type RedisClientType } from "redis";
+import {
+  createClient,
+  type RedisClientOptions,
+  type RedisClientType,
+} from "redis";
 
 type RedisValue = string | boolean | number;
 
@@ -21,6 +25,8 @@ export class RedisServiceError extends Error {
 @injectable()
 export class RedisService {
   private client: RedisClientType | null = null;
+  private socketAbortController: AbortController | null = null;
+  private isShuttingDown = false;
   private configuredUrl: string | null = null;
   private readonly secretManager: SecretManagerService;
   private readonly logger: Logger;
@@ -148,17 +154,29 @@ export class RedisService {
    * lifecycle operation begins.
    */
   async disconnect(): Promise<void> {
-    if (!this.client) {
+    const client = this.client;
+    if (!client) {
       return;
     }
 
-    if (!this.client.isOpen) {
+    const abortController = this.socketAbortController;
+    this.isShuttingDown = true;
+    try {
+      await this.execute("disconnect Redis", () => {
+        if (!client.isOpen) {
+          return;
+        }
+        if (client.isReady) {
+          return client.close();
+        }
+        client.destroy();
+        return undefined;
+      });
+    } finally {
+      abortController?.abort();
       this.client = null;
-      return;
+      this.socketAbortController = null;
     }
-
-    await this.execute("disconnect Redis", () => this.requireClient().close());
-    this.client = null;
   }
 
   private async openConnection(explicitUrl?: string): Promise<void> {
@@ -166,13 +184,36 @@ export class RedisService {
     this.configuredUrl = url;
 
     if (!this.client) {
+      let hasBeenReady = false;
+      this.isShuttingDown = false;
+      const abortController = new AbortController();
+      // Redis forwards this to node:tls, whose typings omit node:net's signal option.
+      const socketOptions = {
+        signal: abortController.signal,
+        reconnectStrategy: () => {
+          if (
+            !hasBeenReady ||
+            this.isShuttingDown ||
+            abortController.signal.aborted
+          ) {
+            return false;
+          }
+          return 1000;
+        },
+      } as NonNullable<RedisClientOptions["socket"]> & {
+        signal: AbortSignal;
+      };
       this.client = await this.execute("configure Redis connection", () =>
         createClient({
           url,
           disableOfflineQueue: true,
-          socket: { reconnectStrategy: false },
+          socket: socketOptions,
         })
       );
+      this.socketAbortController = abortController;
+      this.client.on("ready", () => {
+        hasBeenReady = true;
+      });
       this.client.on("error", () => {
         this.logger.error("Redis connection error.");
       });
